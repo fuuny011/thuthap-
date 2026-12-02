@@ -1,10 +1,11 @@
 import csv
 import os
+import sys
 from datetime import datetime, timezone, timedelta
 
 import requests
 
-API_KEY = os.environ["TOMTOM_KEY"]
+API_KEY = os.environ.get("TOMTOM_KEY", "").strip()
 FORCE = os.environ.get("FORCE", "0") == "1"
 GIOI_HAN_NGAY = 1500  # so dong toi da moi ngay (cau chi)
 
@@ -37,7 +38,8 @@ def fetch(points):
     url = f"https://api.tomtom.com/maps/orbis/routing/calculateRoute/{loc}/json"
     params = {"apiVersion": 2, "key": API_KEY, "traffic": "live"}
     r = requests.get(url, params=params, timeout=30)
-    r.raise_for_status()
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
     route = r.json()["routes"][0]
     legs = [
         {
@@ -59,12 +61,18 @@ def write_row(row):
 
 
 def main():
+    if not API_KEY:
+        print("LOI: bien TOMTOM_KEY dang rong. Kiem tra Secrets cua repo.")
+        sys.exit(1)
+
     now = datetime.now(TZ)
     hom_nay = now.strftime("%Y-%m-%d")
     if vuot_han_muc(hom_nay):
         print("Da dat gioi han trong ngay, bo qua.")
         return
+
     label = "Thu nghiem" if FORCE else "Ca ngay"
+    co_loi = False
     for name, pts in ROUTES.items():
         try:
             s, legs = fetch(pts)
@@ -91,7 +99,11 @@ def main():
             write_row(row)
             print(now.strftime("%a %H:%M"), name, round(minutes, 1), "phut")
         except Exception as e:
-            print("Loi", name, e)
+            co_loi = True
+            print("LOI", name, e)
+
+    if co_loi:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
